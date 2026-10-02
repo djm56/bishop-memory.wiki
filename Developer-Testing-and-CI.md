@@ -23,7 +23,8 @@ go test -race ./... -count=1
 | `internal/api` | `mission_steps_test.go` | Step upsert semantics, field preservation, audit notes from resulting state, the unique index migration and its duplicate detection |
 | `internal/api` | `allocate_test.go` | Allocation is global across harnesses, resets per day, ignores non-sequence ids, widens past 99, is unique under concurrency |
 | `internal/api` | `triage_test.go` | Decision transitions and their refusals, recommendation closure, classification upsert and slug validation, directive ratification allocating `DIR-NNN` and applying evidence, length budget, category rotation, the pending view, directive and harness upserts |
-| `internal/api` | `errors_test.go`, `search_test.go`, `events_test.go` | The error contract never echoes request text; FTS5 syntax errors are static; the filesystem root is refused for sync |
+| `internal/api` | `search_test.go` | Punctuated words are matched literally instead of returning 500; embedded quotes are doubled, not concatenated; combining marks count as word runes; a schema fault returns 500 rather than being blamed on the caller; no input ever produces a 500 or echoes `q` |
+| `internal/api` | `errors_test.go`, `events_test.go` | The error contract never echoes request text; the filesystem root is refused for sync |
 | `cmd/mcpd` | `main_test.go` | Dot-segment ids are refused before any request; every tool's method and path matches exactly one registered route |
 | `cmd/memoryd` | `main_test.go` | SIGTERM shuts down gracefully (subprocess test under `t.TempDir()`) |
 | `internal/importer`, `internal/middleware`, `internal/config` | — | Import kinds and hashing, recovery and request id, loopback detection |

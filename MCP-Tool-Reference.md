@@ -55,7 +55,7 @@ Search bishop-memory imported documents (FTS5) by query string. Returns ranked h
 }
 ```
 
-FTS5 syntax is strict. Multi-word is implicit AND; wrap phrases in double quotes; `*` is a prefix wildcard only after a complete word (`verif*` works, `ve*` does not). A malformed query returns a 400 with a static message, never an echo of your text. An empty index returns an empty list, not an error.
+Multi-word is implicit AND; wrap phrases in double quotes; a single trailing `*` on a plain word is a prefix match (`verif*`). Any word containing punctuation — a hyphenated mission id, `step-sync`, `FLIGHT-RECORDER` — is matched as a literal phrase automatically, so it never needs quoting. An unterminated `"` returns a 400, and no error ever echoes your query. An empty index returns an empty list, not an error. Full rules: `docs/api-contract.md`, *Query handling*.
 
 
 ### `mission_list`
@@ -336,14 +336,14 @@ Trigger a document sync / import from the configured memory root into the FTS5 i
 **Example call**
 ```json
 {
-  "root": "/Volumes/DATA/Github/kirsch/.claude/memory"
+  "root": "/abs/path/to/harness/.claude/memory"
 }
 ```
 
 **Example result**
 ```json
 {
-  "root": "/Volumes/DATA/Github/kirsch/.claude/memory",
+  "root": "/abs/path/to/harness/.claude/memory",
   "synced": true
 }
 ```

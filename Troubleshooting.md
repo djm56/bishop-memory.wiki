@@ -24,7 +24,7 @@ Symptom first, then cause, then fix. Commands assume the bishop-memory checkout 
 
 **Two harnesses got the same mission id.** They share a `BISHOP_HARNESS` value, or one is in standalone mode deriving ids locally. Each harness needs its own conf and name; central mode for all of them.
 
-**`memory_search` returns nothing.** Documents were never imported: `sqlite3 data/memory.db 'SELECT COUNT(*) FROM documents'`. Run `documents_sync` with the memory root, or the reconciler. FTS5 syntax is strict: `wor*` is invalid, `word*` is fine.
+**`memory_search` returns nothing.** Documents were never imported: `sqlite3 data/memory.db 'SELECT COUNT(*) FROM documents'`. Run `documents_sync` with the memory root, or the reconciler. Hyphenated terms such as mission ids are matched as literal phrases automatically; a trailing `*` on a plain word is a prefix match; an unterminated `"` returns 400.
 
 ## Reconciler
 
