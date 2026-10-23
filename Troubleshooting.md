@@ -36,15 +36,17 @@ Symptom first, then cause, then fix. Commands assume the bishop-memory checkout 
 
 ## Reconciler
 
-**`[steps] … unchanged` but PROGRESS.md and the database disagree.** A step status outside `pending|in-progress|done|failed` in `PROGRESS.md` is dropped silently (known, recorded in `docs/ROADMAP.md`). Fix the status in the file.
+**`[steps] … unchanged` but PROGRESS.md and the database disagree.** A step status outside `pending|in-progress|done|failed` in `PROGRESS.md` is sent without a status (PR #9, `1c4def9`). A `[WARN]` line names the value, and the `[steps]` line counts it as `warned`. Fix the status in the file.
 
-**Journal reconcile skips a mission at the cap.** A mission with exactly 100 journal rows cannot be told from a truncated list, so `--include-journal` skips it and says so. The hook mirrors rows live; the skip is only a backstop gap.
+**Journal reconcile skips a mission at the cap.** Against a memoryd that does not page the flight recorder, a mission whose single page is full cannot be told from a truncated list. `--include-journal` skips its writes, prints a `[WARN]` line, and counts its events as `skipped (journal cap)`; the run exits 3 when that is the only problem in the run; a failed write or fetch in the same run exits 1. A memoryd that pages is read to the end. Paging shipped in PR #9 (`1c4def9`) and was deployed to the live service on 2026-10-21; a memoryd built before that does not page. The hook mirrors rows live; the skip is only a backstop gap.
 
 **Status mirrored every run.** The file's `Status` disagrees with the service and the decision route keeps being called. That is correct behaviour while they differ; export the service's decision or fix the file.
 
 ## Triage
 
-**`triage-run.sh` exits 2.** It printed why: service down, `claude` or `opencode` not on PATH (the PATH baked into the launchd plist is printed by `install-triage-schedule.sh`), `bin/mcpd` could not be built, a model id that does not fit the engine (`sonnet` under opencode, `opencode-go/...` under claude), or OpenCode did not resolve the agent to its `.opencode/agents/` twin.
+**`triage-run.sh` exits 2.** It printed why: service down, `claude` or `opencode` not on PATH (the PATH baked into the launchd plist is printed by `install-triage-schedule.sh`), `bin/mcpd` could not be built, a model id that does not fit the engine (`sonnet` under opencode, `opencode-go/...` under claude), or the guard refused the agent: the listing's entry for it does not match its `.opencode/agents/` definition, or it is granted something outside the allowlist. The log line names the reason.
+
+**`triage-run.sh` exits 4.** The guard could not finish checking the agent, so nothing ran. The log line names the reason; for example `opencode debug agents` exited non-zero (an OpenCode that lacks that subcommand), or the listing timed out (`TRIAGE_GUARD_TIMEOUT_SEC`, opencode engine only). The opencode engine needs OpenCode v2; the runner was observed on 2.0.32, and only a live grade run has been observed on the v2 config shape (evidence: [Developer: Triage Agents](Developer-Triage-Agents#the-pieces)). The runner does not check the version itself.
 
 **The JSON result says `Not logged in · Please run /login`, or the launchd job hangs before its first tool call.** No credentials. A terminal shell inside Claude Code carries an `ANTHROPIC_API_KEY`, so manual runs work; launchd has none. Put the key in `.env` (mode 0600) in the checkout. To bill your Claude plan instead of the API, put `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` there and remove the API key, which wins when both are set. The runner warns at start when neither `ANTHROPIC_API_KEY` nor `CLAUDE_CODE_OAUTH_TOKEN` is set. The opencode engine needs neither.
 
@@ -54,15 +56,17 @@ Symptom first, then cause, then fix. Commands assume the bishop-memory checkout 
 
 **The log line starts `ERROR run closed as failed`.** The agent gave up and said why in the run's notes on the Runs tab. The usual cause is a tool call that failed twice, which the doctrine says to stop on rather than work around.
 
-**A run row stays `running` on the Runs tab.** The agent never reached `triage_run_finish`: it hit the turn or budget cap, or crashed. Open the JSON result in the log directory; `result` and `is_error` say what happened. The next run opens a fresh row; the stale one is harmless.
+**A run row stays `running` on the Runs tab.** The agent never reached `triage_run_finish`: it hit the turn or budget cap, or crashed. Open the JSON result in the log directory; `result` and `is_error` say what happened. The next run opens a fresh row; the stale one is harmless. If it is marked `stale` (running with no activity ≥30 minutes), you can close it: click **Mark done** or **Mark failed** on the Runs tab, or call `curl -X POST http://127.0.0.1:8787/v1/triage/runs/<id>/operator-close -d '{"status":"done","decided_by":"<your-name>","note":"<reason>"}'`.
 
 **`triage_classify` returns 400 naming an item.** The classifier used a slug that is not an active category, or a finding id that does not exist. The whole batch was refused. Re-seed the categories if you renamed one.
 
 **A finding shows `harness: ?` on the page.** It matched no harness's `FINDINGS.md` during the backfill (edited after import, or from a harness not registered). Set it: `curl -X PUT http://127.0.0.1:8787/v1/findings/<id>/harness -d '{"harness":"kirsch"}'`.
 
+**`export-decisions.py` exits 1.** A write to `FINDINGS.md` or `DIRECTIVES.md` failed. Check the disk and file permissions; a backup may have been made in `<memory_root>/workspace/triage-backups/`.
+
 **`export-decisions.py` exits 2.** The harness is not registered (run the reconciler once with `--harness`) or its memory root is not a directory (external volume unmounted).
 
-**`export-decisions.py` exits 3 with CONFLICT lines.** The file already carries a non-proposed status that differs from the service's. The file wins. Reconcile to mirror it, then reopen and re-decide on the page if the file was wrong.
+**`export-decisions.py` exits 3 with CONFLICT lines.** The file already carries a non-proposed status that differs from the service's. The file wins. Reconcile to mirror it, then reopen and re-decide on the page if the file was wrong. Exits 1 and 2 outrank 3; an exit 3 means no other errors occurred.
 
 **The exporter changed the wrong entry.** It cannot: it matches by the natural key `(finding_date, target, suggestion)` computed with the reconciler's own parser, and a backup of the file is in `<memory_root>/workspace/triage-backups/`. If two entries share a key the second is a duplicate the reconciler would also have collapsed.
 

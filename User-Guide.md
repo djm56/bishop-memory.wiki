@@ -101,15 +101,15 @@ make triage-classify
 make triage-install                                                    # nightly launchd jobs
 ```
 
-On OpenCode instead (cheaper models, your own OpenCode config and key): skip the `.env` key and add `TRIAGE_ENGINE=opencode` to `.env`. The defaults are `opencode-go/glm-5.3-flash` for the classifier and `opencode-go/glm-5.2` for the processor; [Developer: Triage Agents](Developer-Triage-Agents#switching-to-opencode) covers choosing models and switching one job at a time.
+On OpenCode instead (cheaper models, your own OpenCode config and key): skip the `.env` key and add `TRIAGE_ENGINE=opencode` to `.env`. The defaults are `opencode-go/glm-5.3-flash` for the classifier and `opencode-go/glm-5.2` for the processor; [Developer: Triage Agents](Developer-Triage-Agents#switching-to-opencode) covers choosing models and switching one job at a time. The OpenCode engine needs OpenCode v2; the runner was observed on 2.0.32, and only a live grade run on the v2 config shape (evidence: [Developer: Triage Agents](Developer-Triage-Agents#the-pieces)).
 
 [Review Page Guide](Review-Page-Guide) walks through deciding. [Developer: Triage Agents](Developer-Triage-Agents) explains what the agents read and why their recommendations are checkable.
 
 ## 6. Following a mission
 
-The mission HUD at `http://127.0.0.1:8787/missions` (also where `/` lands) shows one mission at a time: the brief with its acceptance criteria ticked from the debrief, a step timeline with each agent's crew role, start time, duration and summary, the linked findings with their triage state, the debrief, and the patterns, directives, crew and service records that came out of it. A **Triage / Missions** switch in the header moves between it and the review page.
+The mission HUD at `http://127.0.0.1:8787/missions` (also where `/` lands) shows one mission at a time with tabbed detail sections: the brief with its acceptance criteria ticked from the debrief; a steps tab showing the timeline with each agent's crew role, start time, duration and summary and the review verdicts; findings with their triage state; the debrief (split across deliverables, agent mistakes, lessons and full debrief sections); and patterns, directives, crew and service records. The crew page shows per-agent metrics (steps, approval rate, re-reviews, mistakes, average grade) as a sortable, filterable, paginated leaderboard. A page switch in the header moves between the HUD, the review page and the other pages (`internal/ui/missions.html:349`, `internal/ui/triage.html:314`, `internal/ui/performance.html:398`, `internal/ui/crew.html:200`).
 
-![The mission HUD](images/missions-light.png)
+![The mission HUD, with the page switch across the top, the mission list, and a completed mission's header, tabs, tiles and Now block, with the Grade heading at the foot of the view](images/missions-light.png)
 
 The brief, progress and debrief reach it as documents. Once the harness is registered (a reconcile with `--harness` does that), sync them:
 
@@ -118,7 +118,7 @@ curl -X POST http://127.0.0.1:8787/v1/documents/sync     # every registered harn
 make mission-links APPLY=1                                # once, to link older findings and steps
 ```
 
-After that each mission update re-imports its own three files. With the service on another machine, the sync above cannot see the harness files; the reconciler pushes them instead (see [Server Install](Server-Install#9-first-upload-of-each-memory-tree)). [Mission HUD Guide](Mission-HUD-Guide) covers the page, the backfill and `make scratch-clean` for old workspace scratch.
+After that each mission update re-imports its own three files. With the service on another machine, the sync above cannot see the harness files; the reconciler pushes them instead (see [Server Install](Server-Install#9-first-upload-of-each-memory-tree)). [Mission HUD Guide](Mission-HUD-Guide) covers the pages, the crew leaderboard, the tabbed detail interface, the backfill and `make scratch-clean` for old workspace scratch.
 
 ## 7. Keeping Markdown and the service in step
 
@@ -128,7 +128,7 @@ Markdown under `.claude/memory/` is the record. The service is a derived copy, k
 - **At close**: step H of the closing checklist runs the reconciler.
 - **By hand**: `scripts/reconcile-memory.py --root … --harness …` any time, idempotent. `--dry-run` shows what would change.
 
-One flow runs the other way: your decisions on the review page go back into the Markdown through `make triage-export`. The exporter changes only the three status lines of an entry and appends ratified directives, backs the file up first, and refuses when the file already disagrees. A status you set by hand in `FINDINGS.md` is mirrored into the service by the next reconcile.
+One flow runs the other way: your decisions on the review page go back into the Markdown through `make triage-export`. The exporter updates the three status lines of an entry (`Status`, `Approver`, `Date approved`), appends ratified directives, amends existing `DIR-NNN` entries in `DIRECTIVES.md` when a reopened proposal is ratified as an amendment, and retires directives when a proposal is declined. It only touches service-owned entries (those with `**Source:** bishop-memory triage`); hand-authored entries are byte-preserved. It backs the file up first and refuses when the file already disagrees. A status you set by hand in `FINDINGS.md` is mirrored into the service by the next reconcile.
 
 ## 8. Day-to-day checks
 

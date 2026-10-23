@@ -1,6 +1,6 @@
 # Developer: MCP Adapter
 
-`cmd/mcpd` is a stdio Model Context Protocol server built on `github.com/mark3labs/mcp-go`. It is a pure HTTP client of `memoryd`: it imports none of the service's internal packages and never opens the database. Every tool builds a request against `BISHOP_MEMORY_URL`, forwards the JSON body as text on success, and turns every failure into an MCP error result that names the tool.
+`cmd/mcpd` is a stdio Model Context Protocol server built on `github.com/mark3labs/mcp-go`. It is a pure HTTP client of `memoryd`: its only internal import is `internal/profile` (the default harness identity), it imports no other service internal package, and it never opens the database. Every tool builds a request against `BISHOP_MEMORY_URL`, forwards the JSON body as text on success, and turns every failure into an MCP error result that names the tool.
 
 ## Configuration
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | `BISHOP_MEMORY_URL` | `http://127.0.0.1:8787` | Validated at start with `url.ParseRequestURI`; must be absolute |
 | `BISHOP_HARNESS` | `claude-code` | Composed into actor identity and stored on findings; set per harness by its `.mcp.json` |
-| `MCPD_PROFILE` | `harness` | `harness` registers the 16 crew tools (`main.go`); `triage` registers the 13 triage tools (`triage.go`); anything else is fatal |
+| `MCPD_PROFILE` | `harness` | `harness` registers the crew tools (`main.go`); `triage` registers the triage tools (`triage.go`); anything else is fatal |
 
 The harness's `connect-bishop-memory.sh` writes `.mcp.json` at project scope so each harness carries its own `BISHOP_HARNESS`; a user-scope registration would give every project the same name and collide on mission ids.
 
@@ -21,7 +21,7 @@ The harness's `connect-bishop-memory.sh` writes `.mcp.json` at project scope so 
 
 Two guards are easy to forget when adding a tool:
 
-- `mcp.Required()` is schema metadata only. The framework does not enforce it; every required argument needs a handler check (`finding_append: suggestion is required…`).
+- `mcp.Required()` is schema metadata only. The framework does not enforce it; every required argument needs a handler check (`finding_append: suggestion is required…`). The `brief_prep` tool rejects an empty or whitespace-only goal locally with a tool error before sending a request.
 - Path parameters go through `url.PathEscape` and `JoinPath`, which cleans `.` and `..` **after** escaping. `isDotSegment` refuses those before any request, otherwise `mission_get` with `.` returns the whole mission list.
 
 ## Structure of `triage.go`

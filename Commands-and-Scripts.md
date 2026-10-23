@@ -82,7 +82,7 @@ scripts/reconcile-memory.py --root <.claude/memory> [--harness NAME] [--url URL]
                             [--include-journal] [--skip-steps] [--no-sync-documents]
 ```
 
-Mirrors a harness's Markdown into the service with natural-key dedupe, so running it twice changes nothing. In order: registers the harness (`--harness`), brings documents up to date, missions, steps, journal (opt-in), findings (creating missing ones and mirroring a hand-set `Status` through the decision route), directives, patterns, service records. `--harness` has no environment fallback on purpose; pass it explicitly. With `--harness` the documents step pushes the tree by content (only files whose hash differs from the server's), so it works against a remote server; without it, or against a server too old to accept pushes, it asks the server to read `--root` itself (`POST /v1/documents/sync`), which works only when the server is on the same machine. `--no-sync-documents` skips the step. URL and key come from `--url` / `BISHOP_MEMORY_URL` and `BISHOP_MEMORY_API_KEY`, or `~/.config/bishop-memory/client.env`. Exit 0 success, 1 something failed, 66 bad root.
+Mirrors a harness's Markdown into the service with natural-key dedupe, so running it twice changes nothing. In order: registers the harness (`--harness`), brings documents up to date, missions, steps, journal (opt-in), findings (creating missing ones and mirroring a hand-set `Status` through the decision route), directives, patterns, service records. `--harness` has no environment fallback on purpose; pass it explicitly. With `--harness` the documents step pushes the tree by content (only files whose hash differs from the server's), so it works against a remote server; without it, or against a server too old to accept pushes, it asks the server to read `--root` itself (`POST /v1/documents/sync`), which works only when the server is on the same machine. `--no-sync-documents` skips the step. URL and key come from `--url` / `BISHOP_MEMORY_URL` and `BISHOP_MEMORY_API_KEY`, or `~/.config/bishop-memory/client.env`. Exit 0 success, 1 something failed (a failed write or a failed fetch, which outranks a journal cap skip), 3 journal events skipped at the cap with nothing else failed (`--include-journal` only), 2 usage error (an unknown or malformed argument), 66 bad root.
 
 ### `scripts/push-memory.py`
 
@@ -104,7 +104,9 @@ scripts/triage-run.sh process  [--category SLUG] [--limit N] [--engine claude|op
 scripts/triage-run.sh grade    [--limit N] [--mission ID[,ID…]] [--regrade] [--engine claude|opencode] [--model M] [--dry-run]
 ```
 
-The single entry point for all three agents; launchd and `make` call it. Sources `.env` (or `TRIAGE_ENV_FILE`) for credentials and defaults, checks `/healthz`, checks there is work, then runs the agent headless from the checkout with only the `bishop-triage` MCP server and the agent's tools, on Claude Code (`claude -p`, the default) or OpenCode (`opencode run`, using your own OpenCode config for the provider and key). `--dry-run` prints the exact command; on opencode it also checks the agent resolves. `make triage-classify` / `triage-process` take `ENGINE=` and `MODEL=` for one run. Logs to `$TRIAGE_LOG_DIR/triage.log` (default `~/Library/Logs/bishop-memory`) and keeps each run's result beside it (`.json` for claude, `.jsonl` events for opencode).
+On `grade --mission`, the run first asks the HUD list (`GET /v1/hud/missions?grade=excluded`) which named missions the operator has set aside as N/A, and logs a skip line for each. It never deletes or claims an excluded mission, so `--regrade` skips it too; when every named mission is excluded the run exits 0 with nothing run. The tools the lookup is guarded for are `curl`, `python3`, `mktemp`, `tail` and `sed`: if one is missing, or the lookup fails, the run exits 4 before any delete or claim. Other tools on the failure path (`tr`, `head` and `rm`) are not guarded. `--dry-run` reports the skips in the same way.
+
+The single entry point for all three agents; launchd and `make` call it. Sources `.env` (or `TRIAGE_ENV_FILE`) for credentials and defaults, checks `/healthz`, checks there is work, then runs the agent headless from the checkout with only the `bishop-triage` MCP server and the agent's tools, on Claude Code (`claude -p`, the default) or OpenCode (`opencode run`, using your own OpenCode config for the provider and key). `--dry-run` prints the exact command; on opencode it also runs the agent guard, so a dry run exits 2 or 4 where a real run would not start. The opencode engine needs OpenCode v2; the runner was observed on 2.0.32, and only a live grade run on the v2 config shape (evidence: [Developer: Triage Agents](Developer-Triage-Agents#the-pieces)); see also [switching to OpenCode](Developer-Triage-Agents#switching-to-opencode). `--help` and `-h` print the header comment and exit 0 wherever they appear in the arguments, before any env file is read. `make triage-classify` / `triage-process` take `ENGINE=` and `MODEL=` for one run. Logs to `$TRIAGE_LOG_DIR/triage.log` (default `~/Library/Logs/bishop-memory`) and keeps each run's result beside it (`.json` for claude, `.jsonl` events for opencode).
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -118,11 +120,12 @@ The single entry point for all three agents; launchd and `make` call it. Sources
 | `TRIAGE_MAX_TURNS` | 60 / 120 / 20 | Turn cap (steps on opencode) |
 | `TRIAGE_MAX_BUDGET_USD` | 2 / 5 / 2 | Spend cap per run; claude only |
 | `TRIAGE_TIMEOUT_MIN` | 45 (20 for grade) | Stop a run still going after this many minutes; `0` never |
+| `TRIAGE_GUARD_TIMEOUT_SEC` | 30 | Seconds the opencode agent listing may take before the guard exits 4; a whole number of at least 1; validated on the opencode engine only |
 | `TRIAGE_ADD_DIRS` | every registered harness checkout | Read-only directories for the processor |
 | `TRIAGE_ENV_FILE` | `<checkout>/.env` | Credentials file |
 | `CLAUDE_BIN` / `OPENCODE_BIN` | `claude` / `opencode` | CLI per engine |
 
-Exit 0 ran or nothing to do, 1 the agent failed, 2 a precondition failed (service down, `claude` missing, `mcpd` unbuildable), 64 usage.
+Exit 0 ran or nothing to do (on `grade --mission`, also when every named mission is excluded); 1 the agent run failed or timed out; 2 the guard refused the agent, or a precondition the run needs was not met; 4 the guard could not finish checking the agent, or on `grade --mission` the exclusion lookup or a tool it needs could not finish, so nothing ran; 64 usage error.
 
 ### `scripts/install-triage-schedule.sh`
 
@@ -156,7 +159,7 @@ scripts/export-decisions.py --harness NAME [--url URL] [--dry-run]
 scripts/export-decisions.py --all [--url URL] [--dry-run]
 ```
 
-Writes decided findings and ratified directives into the harness's Markdown. Exit 0 done or nothing to do, 1 a write failed, 2 unregistered harness or missing tree, 3 at least one conflict skipped.
+Writes decided findings, ratified directives, amendments to existing `DIR-NNN` entries, and retirements into the harness's Markdown. Only touches entries whose Added line has `**Source:** bishop-memory triage` (service-owned); hand-authored entries are byte-preserved. Before every write it copies the file to `<memory_root>/workspace/triage-backups/`, writes atomically, and re-reads to confirm. Exit codes: 0 done or nothing to do, 1 a write failed, 2 unregistered harness or missing tree, 3 at least one conflict skipped (higher codes outrank 3). If the file already holds a status that differs from the service's decision, the entry is left alone and reported as a conflict; the file wins, and the next reconcile mirrors it into the service.
 
 ### `scripts/triage_common.py`
 
@@ -169,13 +172,21 @@ Both are dry runs unless told to write. `backfill-mission-links.py` works on the
 ### `scripts/backfill-mission-links.py`
 
 ```
-scripts/backfill-mission-links.py [--db data/memory.db] [--rename-harness OLD=NEW ...] [--apply] [--verbose]
-make mission-links [RENAME="old=new ..."] [APPLY=1]
+scripts/backfill-mission-links.py [--db data/memory.db] [--rename-harness OLD=NEW ...] [--only PART,...] [--apply] [--verbose]
+make mission-links [RENAME="old=new ..."] [ONLY=part,...] [APPLY=1]
 ```
 
-Fills the mission links the database never recorded, in one transaction, in this order: moves rows in `missions`, `findings`, `directive_proposals` and `documents` from each `OLD` harness name to `NEW` and deletes the `OLD` harnesses row; deletes documents (and their search rows) under no registered harness memory root; fills empty `mission_steps.started_at`, `ended_at` and `summary` from the journal's `mission.step` and `step-sync` events; sets empty `findings.mission_id` from the `[YYYY-MM-DD] — target` lines in each debrief's **Findings and Patterns Linked** section, then from the one mission of the finding's harness that was open when the finding was recorded (up to two hours after it closed). It never overwrites a set column. `--verbose` (the make target always passes it) lists findings that fit several missions.
+Fills the mission links the database never recorded, in one transaction, in this order: moves rows in `missions`, `findings`, `directive_proposals` and `documents` from each `OLD` harness name to `NEW` and deletes the `OLD` harnesses row; deletes documents (and their search rows) under no registered harness memory root; fills empty `mission_steps.started_at`, `ended_at` and `summary` from the journal's `mission.step` and `step-sync` events; sets empty `findings.mission_id` from the `[YYYY-MM-DD] — target` lines in each debrief's **Findings and Patterns Linked** section, then from the one mission of the finding's harness that was open when the finding was recorded (up to two hours after it closed); sets empty `missions.harness` from the harness of the mission's own brief, progress and debrief documents when they name exactly one. It never overwrites a set column. `--verbose` (the make target always passes it) lists findings that fit several missions and missions whose documents name no single harness. `--only` runs a subset of the parts, by name: `harness`, `orphans`, `steps`, `findings`, `mission-harness` (for example `--only mission-harness`).
 
 `--apply` first copies the database with SQLite's backup API to `data/memory.bak-<timestamp>.db` (safe while `memoryd` runs), and refuses with exit 1 while a triage run is `running`. Run it after deploying the matching `memoryd` and `POST /v1/documents/sync`, so debriefs carry their mission.
+
+### `scripts/rename-harness.py`
+
+```
+scripts/rename-harness.py --rename OLD=NEW [--rename OLD=NEW …] [--db data/memory.db] [--apply]
+```
+
+Renames a harness everywhere the service records it: the registry row (its memory root kept), the `harness` column of missions, findings, directive proposals and documents, and every journal, step and service-record agent written as `OLD:agent`. Journal notes that mention the old name in their text are left as written. Change `BISHOP_HARNESS` in the harness's `bishop-memory.conf` and MCP registration (`.mcp.json` or `opencode.json`) first, then run this; a session started before that change keeps writing under the old name until it restarts, so run it once more afterwards. Safe to repeat. Dry run unless `--apply`, which backs the database up first and writes in one transaction; refuses while a triage run started in the last two hours is still open. Opens the database file directly, so run it on the server.
 
 ### `scripts/clean-scratch.py`
 
